@@ -8,13 +8,6 @@ namespace AceLand.TaskUtils.Core
 {
     public class PromiseBase<T> : Awaiter<T>
     {
-        protected override void DisposeManagedResources()
-        {
-            base.DisposeManagedResources();
-            
-            Cancel();
-        }
-
         public override void Cancel()
         {
             base.Cancel();

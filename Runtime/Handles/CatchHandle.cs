@@ -1,12 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
-using AceLand.Disposable;
 using AceLand.Lifecycle;
 using UnityEngine;
 
 namespace AceLand.TaskUtils.Handles
 {
-    internal class CatchHandle : DisposableObject
+    internal class CatchHandle : IDisposable
     {
         public CatchHandle()
         {
@@ -14,12 +13,19 @@ namespace AceLand.TaskUtils.Handles
             _handlers[typeof(Exception)] = handler;
         }
         
-        protected override void DisposeManagedResources()
+        public bool Disposed { get; private set; }
+        
+        public void Dispose()
         {
+            if (Disposed) return;
+            
             foreach (var handler in _handlers.Values)
                 handler.Dispose();
             
             _handlers.Clear();
+            
+            Disposed = true;
+            GC.SuppressFinalize(this);
         }
 
         private readonly Dictionary<Type, IHandler> _handlers = new();
@@ -144,15 +150,21 @@ namespace AceLand.TaskUtils.Handles
             void Dispose();
         }
 
-        private sealed class Handler<T> : DisposableObject, IHandler
+        private sealed class Handler<T> : IDisposable, IHandler
             where T : Exception
         {
+            ~Handler() => Dispose();
             
-            protected override void DisposeManagedResources()
+            public void Dispose()
             {
+                if (Disposed) return;
+                
                 Action = null;
+                Disposed = true;
+                GC.SuppressFinalize(this);
             }
-
+            
+            public bool Disposed { get; private set; }
             public T Exception { get; private set; }
             private event Action<T> Action;
 

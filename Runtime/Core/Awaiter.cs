@@ -1,19 +1,19 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using AceLand.Disposable;
 
 namespace AceLand.TaskUtils.Core
 {
-    public abstract class Awaiter<T> : DisposableObject, INotifyCompletion
+    public abstract class Awaiter<T> : IDisposable, INotifyCompletion
     {
         internal Awaiter() => TaskCompletionSource = new TaskCompletionSource<T>();
 
-        ~Awaiter() => Dispose(false);
+        ~Awaiter() => Dispose();
         
         public virtual Awaiter<T> GetAwaiter() => this;
         public virtual T GetResult() => Result;
         
+        public bool Disposed { get; protected set; }
         public virtual bool IsCompleted { get; protected set; }
         public virtual bool IsSuccess { get; protected set; }
         public virtual bool IsFault { get; protected set; }
@@ -24,9 +24,13 @@ namespace AceLand.TaskUtils.Core
         internal readonly TaskCompletionSource<T> TaskCompletionSource;
         private protected Action Continuation;
 
-        protected override void DisposeManagedResources()
+        public void Dispose()
         {
+            if (Disposed) return;
+            
             Cancel();
+            Disposed = true;
+            GC.SuppressFinalize(this);
         }
 
         protected virtual void Success()
