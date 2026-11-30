@@ -52,13 +52,7 @@ namespace AceLand.TaskUtils
         public Promise<T> Then(Func<T, Task> onSuccess)
         {
             if (IsCanceled || Disposed) return this;
-            
-            // if (IsSuccess)
-            // {
-            //     onSuccess?.Invoke(Result);
-            //     return this;
-            // }
-            
+
             OnSuccessTask += onSuccess;
             return this;
         }
@@ -110,48 +104,68 @@ namespace AceLand.TaskUtils
         private void HandleTask(Task<T> task)
         {
             TokenSource = new CancellationTokenSource();
-            var linkedToken = LifecycleToken.CreateLinked(TokenSource.Token);
+            LinkedTokenSource = LifecycleToken.CreateLinked(TokenSource.Token);
+            var linkedToken = LinkedTokenSource.Token;
 
-            task.ContinueWith(t =>
+            // The task itself keeps running on a background thread (concurrency preserved).
+            // Only the completion dispatch is marshalled back to the Unity main thread, where
+            // LifecycleFrame / PlayerLoop APIs and user callbacks must run.
+            _ = AwaitTask(task, linkedToken);
+        }
+
+        private async Task AwaitTask(Task<T> task, CancellationToken linkedToken)
+        {
+            try { await task.ConfigureAwait(false); }
+            catch { /* status inspected in Finalize */ }
+
+            Task successTask = null;
+            if (!task.IsCanceled && !task.IsFaulted)
+            {
+                Result = task.Result;
+
+                if (OnSuccessTask is not null)
                 {
-                    if (t.IsCanceled)
+                    successTask = OnSuccessTask(Result);
+                    if (successTask is not null)
                     {
-                        Cancel();
+                        try { await successTask.ConfigureAwait(false); }
+                        catch { /* status inspected in Finalize */ }
                     }
-                    else if (t.IsFaulted)
-                    {
-                        OnException(t);
-                        Fault();
-                    }
-                    else if (t.IsCompletedSuccessfully || t.IsCompleted)
-                    {
-                        Result = t.Result;
-                        
-                        if (OnSuccessTask is not null)
-                        {
-                            var successTasks = OnSuccessTask(Result);
-                            
-                            while (!linkedToken.IsCancellationRequested && !successTasks.IsCompleted)
-                                Thread.Yield();
-                            
-                            if (successTasks.IsFaulted)
-                            {
-                                OnException(successTasks);
-                                Fault();
-                            }
-                        }
+                }
+            }
 
-                        if (!IsFault)
-                        {
-                            LifecycleFrame.RunNextFrame(() => OnSuccess?.Invoke(Result));
-                            Success();
-                        }
-                    }
+            UnityMainThread.Run(() => Finalize(task, successTask, linkedToken));
+        }
 
-                    OnFinalize(linkedToken);
-                },
-                cancellationToken: linkedToken
-            );
+        private void Finalize(Task<T> task, Task successTask, CancellationToken linkedToken)
+        {
+            if (task.IsCanceled)
+            {
+                Cancel();
+            }
+            else if (task.IsFaulted)
+            {
+                OnException(task);
+                Fault();
+            }
+            else
+            {
+                if (successTask is { IsFaulted: true })
+                {
+                    OnException(successTask);
+                    Fault();
+                }
+
+                if (!IsFault)
+                {
+                    if (OnSuccess is not null)
+                        LifecycleFrame.RunNextFrame(() => OnSuccess?.Invoke(Result), linkedToken);
+                    Success();
+                }
+            }
+
+            OnFinalize(linkedToken);
+            DisposeResources();
         }
 
         public static implicit operator Promise(Promise<T> promise) => promise.AsTask();

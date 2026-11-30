@@ -8,6 +8,13 @@ namespace AceLand.TaskUtils.Core
 {
     public class PromiseBase<T> : Awaiter<T>
     {
+        internal CatchHandle CatchHandle { get; } = new();
+
+        protected Action OnFinal { get; set; }
+        
+        protected CancellationTokenSource TokenSource;
+        protected LinkedTokenSource LinkedTokenSource;
+        
         public override void Cancel()
         {
             base.Cancel();
@@ -15,15 +22,17 @@ namespace AceLand.TaskUtils.Core
             if (TokenSource is { IsCancellationRequested: false })
                 TokenSource?.Cancel();
             
-            CatchHandle.Dispose();
-            TokenSource?.Dispose();
+            DisposeResources();
         }
         
-        internal CatchHandle CatchHandle { get; } = new();
-
-        protected Action OnFinal { get; set; }
-        
-        protected CancellationTokenSource TokenSource;
+        protected void DisposeResources()
+        {
+            CatchHandle.Dispose();
+            LinkedTokenSource?.Dispose();
+            LinkedTokenSource = null;
+            TokenSource?.Dispose();
+            TokenSource = null;
+        }
         
         protected void OnException(Task t)
         {
@@ -46,8 +55,10 @@ namespace AceLand.TaskUtils.Core
             IsCompleted = true;
             if (Disposed) return;
 
-            LifecycleFrame.RunNextFrame(OnFinal, linkedToken);
-            LifecycleFrame.RunNextFrame(Continuation, linkedToken);
+            if (OnFinal is not null)
+                LifecycleFrame.RunNextFrame(OnFinal, linkedToken);
+            if (Continuation is not null)
+                LifecycleFrame.RunNextFrame(Continuation, linkedToken);
         }
     }
 }

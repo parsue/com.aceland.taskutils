@@ -4,8 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [3.0.3] - 2026-11-30
+### Fixed
+- [Promise] completion callbacks (Then/Catch/Final) not running due to background-thread continuation hitting main-thread-only PlayerLoop APIs
+- [Promise] leaked LinkedTokenSource on Play Mode exit ("LinkedTokenSource were not disposed")
+### Modified
+- [Promise] Task body now runs on a background thread (ConfigureAwait(false)); completion dispatch is marshalled back to the Unity main thread via captured SynchronizationContext
+### Added
+- [Core] UnityMainThread helper to marshal callbacks onto the Unity main thread
+
 ## [3.0.2] - 2026-11-20
-### Removed Disposable and PlayerLoopHack from dependency
+- Removed Disposable and PlayerLoopHack from dependency
 
 ## [3.0.1] - 2026-09-18
 ### Fixed
